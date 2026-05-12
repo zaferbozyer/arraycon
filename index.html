@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yönetici Veri Deposu | Sepolia</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/5.7.2/ethers.umd.min.js" type="application/javascript"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>Yönetici Veri Deposu</h1>
+        <p class="subtitle">Sadece yönetici veri ekleyebilir, herkes okuyabilir.</p>
+        
+        <div class="card">
+            <button id="connectBtn">Cüzdanı Bağla</button>
+            <p id="accountArea">Cüzdan Bağlı Değil</p>
+            <div id="ownerBadge"></div>
+        </div>
+
+        <div id="adminPanel" class="card" style="display: none; border: 2px solid #2563eb;">
+            <p style="color: #2563eb; font-weight: bold; margin-bottom: 10px;">Yönetici Paneli Aktif</p>
+            <input type="number" id="numInput" placeholder="Kaydedilecek sayı...">
+            <button id="storeBtn">Zincire Kaydet</button>
+        </div>
+
+        <div class="card">
+            <button id="getBtn">Verileri Görüntüle</button>
+            <div id="displayArea" style="margin-top: 15px; font-weight: 500;">Veriler burada listelenecek...</div>
+            <p id="countArea" style="margin-top: 10px; font-size: 0.85em; color: #64748b;"></p>
+        </div>
+    </div>
+
+    <script>
+        // --- KONTRAT AYARLARI ---
+        const contractAddress = "0x25e5dc3274DE0E78c459D46557d2E2919309C3E0"; 
+        
+        const contractABI = [
+            { "inputs": [], "stateMutability": "nonpayable", "type": "constructor" },
+            { "inputs": [], "name": "getCount", "outputs": [{ "internalType": "uint256", "name": "", "type": "uint256" }], "stateMutability": "view", "type": "function" },
+            { "inputs": [], "name": "owner", "outputs": [{ "internalType": "address", "name": "", "type": "address" }], "stateMutability": "view", "type": "function" },
+            { "inputs": [], "name": "retrieveAll", "outputs": [{ "internalType": "uint256[]", "name": "", "type": "uint256[]" }], "stateMutability": "view", "type": "function" },
+            { "inputs": [{ "internalType": "uint256", "name": "num", "type": "uint256" }], "name": "store", "outputs": [], "stateMutability": "nonpayable", "type": "function" }
+        ];
+
+        let provider, signer, contract;
+        const SEPOLIA_CHAIN_ID = '0xaa36a7';
+
+        const connectBtn = document.getElementById('connectBtn');
+        const storeBtn = document.getElementById('storeBtn');
+        const getBtn = document.getElementById('getBtn');
+        const adminPanel = document.getElementById('adminPanel');
+
+        // Cüzdan Bağlantısı ve Yetki Kontrolü
+        async function connect() {
+            if (typeof window.ethereum === 'undefined') return alert("MetaMask yüklü değil!");
+
+            try {
+                const chainId = await window.ethereum.request({ method: 'eth_chainId' });
+                if (chainId !== SEPOLIA_CHAIN_ID) {
+                    alert("Lütfen MetaMask'tan Sepolia Test Ağına geçin!");
+                    return;
+                }
+
+                provider = new ethers.providers.Web3Provider(window.ethereum);
+                await provider.send("eth_requestAccounts", []);
+                signer = provider.getSigner();
+                contract = new ethers.Contract(contractAddress, contractABI, signer);
+
+                const userAddress = await signer.getAddress();
+                const contractOwner = await contract.owner();
+
+                // Arayüzü Güncelle
+                document.getElementById('accountArea').innerText = "Cüzdan: " + userAddress.substring(0,6) + "..." + userAddress.substring(userAddress.length - 4);
+                
+                // Sahibi kontrol et (Küçük/Büyük harf duyarlılığı için toLowerCase kullanıyoruz)
+                if (userAddress.toLowerCase() === contractOwner.toLowerCase()) {
+                    adminPanel.style.display = "block";
+                    document.getElementById('ownerBadge').innerHTML = '<span class="owner-badge" style="background:#dcfce7; color:#166534; padding:2px 8px; border-radius:10px; font-size:12px;">YÖNETİCİ</span>';
+                } else {
+                    adminPanel.style.display = "none";
+                    document.getElementById('ownerBadge').innerHTML = '';
+                }
+
+                connectBtn.innerText = "Bağlandı";
+                connectBtn.style.backgroundColor = "#28a745";
+                updateUI();
+
+            } catch (error) {
+                console.error(error);
+                alert("Bağlantı hatası oluştu.");
+            }
+        }
+
+        // Sadece sahibin çağırabileceği fonksiyon
+        async function storeNumber() {
+            const num = document.getElementById('numInput').value;
+            if (!num) return alert("Lütfen bir sayı girin.");
+            try {
+                const tx = await contract.store(num);
+                document.getElementById('displayArea').innerText = "Blok onayı bekleniyor...";
+                await tx.wait();
+                alert("Sayı başarıyla kaydedildi!");
+                document.getElementById('numInput').value = "";
+                updateUI();
+            } catch (err) {
+                console.error(err);
+                alert("İşlem başarısız! (Sadece sahip ekleyebilir)");
+            }
+        }
+
+        // Herkesin çağırabileceği okuma fonksiyonu
+        async function updateUI() {
+            if (!contract) return;
+            try {
+                const numbers = await contract.retrieveAll();
+                const count = await contract.getCount();
+                const formatted = numbers.map(n => n.toString());
+                document.getElementById('displayArea').innerHTML = "<strong>Kayıtlı Veriler:</strong><br>" + (formatted.length > 0 ? formatted.join(" - ") : "Henüz veri yok.");
+                document.getElementById('countArea').innerText = "Toplam Kayıt Sayısı: " + count.toString();
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        connectBtn.onclick = connect;
+        storeBtn.onclick = storeNumber;
+        getBtn.onclick = updateUI;
+    </script>
+</body>
+</html>
